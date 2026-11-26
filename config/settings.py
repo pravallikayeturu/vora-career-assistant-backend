@@ -35,11 +35,10 @@ ALLOWED_HOSTS = [
     host.strip()
     for host in os.getenv(
         "ALLOWED_HOSTS",
-        "localhost,127.0.0.1"
+        "localhost,127.0.0.1,vora-career-assistant-backend.onrender.com"
     ).split(",")
     if host.strip()
 ]
-
 
 # --------------------------------------------------
 # APPLICATION DEFINITION
@@ -212,8 +211,6 @@ SIMPLE_JWT = {
     "REFRESH_TOKEN_LIFETIME": timedelta(days=30),
     "ROTATE_REFRESH_TOKENS": False,
 }
-
-
 # --------------------------------------------------
 # CORS CONFIGURATION
 # --------------------------------------------------
