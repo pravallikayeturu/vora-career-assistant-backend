@@ -108,10 +108,12 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 VORA_DATABASE_URL = os.getenv("VORA_SUPABASE_URL") or os.getenv("DATABASE_URL")
 
+VORA_DATABASE_URL = os.getenv("VORA_SUPABASE_URL") or os.getenv("DATABASE_URL")
+
 if VORA_DATABASE_URL:
     DATABASES = {
-        "default": dj_database_url.config(
-            default=VORA_DATABASE_URL,
+        "default": dj_database_url.parse(
+            VORA_DATABASE_URL,
             conn_max_age=600,
             ssl_require=True,
         )

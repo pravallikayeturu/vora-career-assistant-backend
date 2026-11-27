@@ -32,14 +32,12 @@ google-genai==2.27.0
 googleapis-common-protos==1.75.5
 grpcio==1.84.0
 h11==0.16.0
-hf-xet==1.7.0
 httpcore==1.0.9
 httpcore2==2.13.1
 httptools==0.9.0
 httpx==0.28.1
 httpx-sse==0.4.3
 httpx2==2.13.1
-huggingface_hub==1.33.0
 idna==3.20
 importlib_resources==7.1.0
 Jinja2==3.1.6
@@ -108,10 +106,8 @@ requests-oauthlib==2.0.0
 requests-toolbelt==1.0.0
 rich==15.0.0
 rpds-py==2026.9.1
-safetensors==0.8.0
 scikit-learn==1.9.1
 scipy==1.18.1
-sentence-transformers==6.1.0
 setuptools==84.0.0
 shellingham==1.5.4
 six==1.17.0
@@ -121,10 +117,7 @@ sqlparse==0.6.0
 sympy==1.14.0
 tenacity==9.1.4
 threadpoolctl==3.7.0
-tokenizers==0.23.3
-torch==2.14.1
 tqdm==4.70.1
-transformers==5.19.0
 truststore==0.10.5
 typer==0.27.3
 typing-inspection==0.4.4
@@ -139,5 +132,5 @@ websockets==16.1.1
 xxhash==4.0.1
 yarl==1.25.1
 zstandard==0.25.0
-gunicorn==23.0.0
+gunicorn==23.0.0; sys_platform == "linux"
 dj-database-url==3.1.2

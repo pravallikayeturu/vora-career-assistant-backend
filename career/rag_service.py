@@ -1,8 +1,11 @@
+import os
 from pathlib import Path
-from functools import lru_cache
 
 import chromadb
-from sentence_transformers import SentenceTransformer
+
+from google import genai
+from google.genai import types
+
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from django.conf import settings
@@ -14,13 +17,29 @@ from django.conf import settings
 
 CHROMA_DB_PATH = Path(settings.BASE_DIR) / "chroma_db"
 
-COLLECTION_NAME = "vora_resume_chunks"
+COLLECTION_NAME = "vora_resume_chunks_gemini"
 
-EMBEDDING_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
+EMBEDDING_MODEL_NAME = "gemini-embedding-001"
+
+EMBEDDING_DIMENSIONS = 768
 
 CHUNK_SIZE = 700
 CHUNK_OVERLAP = 100
 DEFAULT_TOP_K = 4
+
+
+# ==========================================
+# GEMINI CLIENT
+# ==========================================
+
+def get_gemini_client():
+
+    api_key = os.getenv("VORA_GEMINI_API_KEY")
+
+    if not api_key:
+        raise ValueError("VORA_GEMINI_API_KEY is not configured.")
+
+    return genai.Client(api_key=api_key)
 
 
 # ==========================================
@@ -38,27 +57,10 @@ resume_collection = chroma_client.get_or_create_collection(
 
 
 # ==========================================
-# LOAD EMBEDDING MODEL ONLY WHEN NEEDED
-# ==========================================
-
-@lru_cache(maxsize=1)
-def get_embedding_model():
-    """
-    Load the local embedding model once and reuse it.
-    The first load may download the model from Hugging Face.
-    """
-
-    return SentenceTransformer(EMBEDDING_MODEL_NAME)
-
-
-# ==========================================
 # TEXT SPLITTER
 # ==========================================
 
 def split_resume_text(resume_text):
-    """
-    Split resume text into overlapping chunks.
-    """
 
     if not isinstance(resume_text, str) or not resume_text.strip():
         return []
@@ -77,40 +79,48 @@ def split_resume_text(resume_text):
 
 
 # ==========================================
-# CREATE EMBEDDINGS
+# CREATE GEMINI EMBEDDINGS
 # ==========================================
 
-def create_embeddings(texts):
-    """
-    Convert text chunks into vectors using a local model.
-    This does not call the Gemini API.
-    """
+def create_embeddings(texts, task_type="RETRIEVAL_DOCUMENT"):
 
     if not texts:
         return []
 
-    model = get_embedding_model()
+    client = get_gemini_client()
 
-    embeddings = model.encode(
-        texts,
-        normalize_embeddings=True,
-        show_progress_bar=False,
-    )
+    embeddings = []
 
-    return embeddings.tolist()
+    batch_size = 10
+
+    for start in range(0, len(texts), batch_size):
+
+        batch = texts[start:start + batch_size]
+
+        response = client.models.embed_content(
+            model=EMBEDDING_MODEL_NAME,
+            contents=batch,
+            config=types.EmbedContentConfig(
+                task_type=task_type,
+                output_dimensionality=EMBEDDING_DIMENSIONS,
+            ),
+        )
+
+        if not response.embeddings:
+            raise ValueError("Gemini returned no embeddings.")
+
+        embeddings.extend(
+            [item.values for item in response.embeddings]
+        )
+
+    return embeddings
 
 
 # ==========================================
-# INDEX A USER'S RESUME
+# INDEX RESUME
 # ==========================================
 
 def index_resume(resume_text, user_id, resume_id):
-    """
-    Split and store one resume in ChromaDB.
-
-    Each chunk is tagged with its user_id and resume_id
-    so retrieval can be restricted to that resume.
-    """
 
     if not isinstance(resume_text, str) or not resume_text.strip():
         return 0
@@ -120,34 +130,37 @@ def index_resume(resume_text, user_id, resume_id):
     if not chunks:
         return 0
 
-    # Use deterministic IDs so re-indexing replaces old chunks.
+    user_id = int(user_id)
+    resume_id = int(resume_id)
+
+    embeddings = create_embeddings(
+        chunks,
+        task_type="RETRIEVAL_DOCUMENT",
+    )
+
     chunk_ids = [
         f"user_{user_id}_resume_{resume_id}_chunk_{index}"
         for index in range(len(chunks))
     ]
 
-    # Remove previously indexed chunks for this resume.
-    resume_collection.delete(
-        where={
-            "$and": [
-                {"user_id": int(user_id)},
-                {"resume_id": int(resume_id)},
-            ]
-        }
-    )
-
-    embeddings = create_embeddings(chunks)
-
     metadatas = [
         {
-            "user_id": int(user_id),
-            "resume_id": int(resume_id),
+            "user_id": user_id,
+            "resume_id": resume_id,
             "chunk_index": index,
         }
         for index in range(len(chunks))
     ]
 
-    # Store chunks, embeddings, and metadata.
+    resume_collection.delete(
+        where={
+            "$and": [
+                {"user_id": user_id},
+                {"resume_id": resume_id},
+            ]
+        }
+    )
+
     resume_collection.add(
         ids=chunk_ids,
         documents=chunks,
@@ -159,7 +172,7 @@ def index_resume(resume_text, user_id, resume_id):
 
 
 # ==========================================
-# RETRIEVE RELEVANT RESUME CHUNKS
+# RETRIEVE RELEVANT CHUNKS
 # ==========================================
 
 def retrieve_relevant_chunks(
@@ -168,10 +181,6 @@ def retrieve_relevant_chunks(
     resume_id,
     top_k=DEFAULT_TOP_K,
 ):
-    """
-    Retrieve relevant chunks from the specified user's
-    specified resume only.
-    """
 
     if not isinstance(question, str) or not question.strip():
         return []
@@ -179,33 +188,34 @@ def retrieve_relevant_chunks(
     if not user_id or not resume_id:
         return []
 
-    # Restrict the search to the correct user and resume.
+    user_id = int(user_id)
+    resume_id = int(resume_id)
+
     existing_ids = resume_collection.get(
         where={
             "$and": [
-                {"user_id": int(user_id)},
-                {"resume_id": int(resume_id)},
+                {"user_id": user_id},
+                {"resume_id": resume_id},
             ]
         },
         include=[],
     )["ids"]
 
-    existing_count = len(existing_ids)
-
-    if existing_count == 0:
+    if not existing_ids:
         return []
 
-    # Create embedding for the user's question.
-    query_embedding = create_embeddings([question])[0]
+    query_embedding = create_embeddings(
+        [question],
+        task_type="RETRIEVAL_QUERY",
+    )[0]
 
-    # Search only within the selected resume.
     results = resume_collection.query(
         query_embeddings=[query_embedding],
-        n_results=min(top_k, existing_count),
+        n_results=min(top_k, len(existing_ids)),
         where={
             "$and": [
-                {"user_id": int(user_id)},
-                {"resume_id": int(resume_id)},
+                {"user_id": user_id},
+                {"resume_id": resume_id},
             ]
         },
         include=["documents", "metadatas", "distances"],
@@ -220,16 +230,10 @@ def retrieve_relevant_chunks(
 
 
 # ==========================================
-# BUILD RETRIEVED CONTEXT
+# BUILD RESUME CONTEXT
 # ==========================================
 
 def get_resume_context(question, resume_text, user_id, resume_id):
-    """
-    Ensure the resume is indexed and return relevant chunks.
-
-    If retrieval fails, the caller can fall back to the
-    existing full-text resume context.
-    """
 
     if not isinstance(resume_text, str) or not resume_text.strip():
         return ""
@@ -237,7 +241,6 @@ def get_resume_context(question, resume_text, user_id, resume_id):
     if not user_id or not resume_id:
         return ""
 
-    # Check whether this resume is already indexed.
     existing_ids = resume_collection.get(
         where={
             "$and": [
@@ -248,22 +251,18 @@ def get_resume_context(question, resume_text, user_id, resume_id):
         include=[],
     )["ids"]
 
-    existing_count = len(existing_ids)
+    if not existing_ids:
 
-    # Index the resume if this is the first request.
-    if existing_count == 0:
         index_resume(
             resume_text=resume_text,
             user_id=user_id,
             resume_id=resume_id,
         )
 
-    # Retrieve relevant chunks.
     chunks = retrieve_relevant_chunks(
         question=question,
         user_id=user_id,
         resume_id=resume_id,
     )
-
 
     return "\n\n".join(chunks)
