@@ -37,7 +37,7 @@ if not API_KEY:
 client = genai.Client(api_key=API_KEY)
 
 MODEL_NAME = "gemini-3.8-flash"
-
+FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
 
 # ==========================================
 # VORA AI RESPONSE INSTRUCTIONS
