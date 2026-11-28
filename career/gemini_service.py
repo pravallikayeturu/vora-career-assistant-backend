@@ -115,67 +115,76 @@ Do not force every response into the same format.
 
 
 # ==========================================
-# GEMINI RESPONSE WITH RETRIES
+# GEMINI RESPONSE WITH RETRIES AND FALLBACK
 # ==========================================
 
 def generate_gemini_response(prompt, retries=3):
 
-    for attempt in range(retries):
+    models_to_try = [
+        MODEL_NAME,
+        FALLBACK_MODEL_NAME
+    ]
 
-        try:
-            response = client.models.generate_content(
-                model=MODEL_NAME,
-                contents=(
-                    f"{VORA_SYSTEM_INSTRUCTIONS}\n\n"
-                    f"User request:\n{prompt}"
-                ),
-                config={
-                    "temperature": 0.4,
-                    "max_output_tokens": 2048,
-                },
-            )
+    for model_name in models_to_try:
 
-            if response and response.text:
-                return response.text.strip()
+        for attempt in range(retries):
 
-            return (
-                "Sorry, I couldn't generate a response. "
-                "Please try again."
-            )
+            try:
+                print(f"Trying Gemini model: {model_name}")
 
-        except errors.APIError as error:
-
-            status_code = getattr(error, "code", None)
-
-            print(
-                f"Gemini API error: {error}. "
-                f"Attempt {attempt + 1} of {retries}."
-            )
-
-            if status_code in (429, 500, 502, 503, 504):
-
-                if attempt < retries - 1:
-                    wait_time = 1 * (2 ** attempt)
-
-                    print(
-                        f"Retrying Gemini API in {wait_time} seconds..."
-                    )
-
-                    time.sleep(wait_time)
-                    continue
-
-                return (
-                    "VORA AI is temporarily busy. "
-                    "Please try again in a moment."
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=(
+                        f"{VORA_SYSTEM_INSTRUCTIONS}\n\n"
+                        f"User request:\n{prompt}"
+                    ),
+                    config={
+                        "temperature": 0.4,
+                        "max_output_tokens": 2048,
+                    },
                 )
 
-            raise
+                if response and response.text:
+                    return response.text.strip()
+
+                print(f"No response from {model_name}")
+                break
+
+            except errors.APIError as error:
+
+                status_code = getattr(error, "code", None)
+
+                print(
+                    f"Gemini API error: {error}. "
+                    f"Model: {model_name}. "
+                    f"Attempt {attempt + 1} of {retries}."
+                )
+
+                if status_code in (429, 500, 502, 503, 504):
+
+                    if attempt < retries - 1:
+
+                        wait_time = 1 * (2 ** attempt)
+
+                        print(
+                            f"Retrying in {wait_time} seconds..."
+                        )
+
+                        time.sleep(wait_time)
+                        continue
+
+                    print(
+                        f"{model_name} failed. "
+                        "Trying the next model..."
+                    )
+                    break
+
+                raise
 
     return (
-        "The AI service is temporarily unavailable. "
-        "Please try again."
+        "VORA AI is temporarily busy. "
+        "Please try again in a moment."
     )
-
 
 # ==========================================
 # RESUME ANALYSIS
