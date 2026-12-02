@@ -3,6 +3,8 @@ from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import time
+
 from dotenv import load_dotenv
 from google import genai
 from google.genai import errors
@@ -690,169 +692,96 @@ CURRENT USER QUESTION:
 {question}
 """
 
+
     # ======================================
-    # 7. CALL GEMINI ONCE
-    # ======================================
-
-    try:
-        response = client.models.generate_content(
-            model=MODEL_NAME,
-            contents=prompt
-        )
-
-        answer = getattr(response, "text", None)
-
-        if not answer or not answer.strip():
-            return Response(
-                {
-                    "answer": (
-                        "I'm unable to generate a response right now. "
-                        "Please try again later. 😊"
-                    )
-                },
-                status=status.HTTP_200_OK
-            )
-
-        return Response(
-            {"answer": answer.strip()},
-            status=status.HTTP_200_OK
-        )
-
-    except errors.APIError as error:
-
-        error_code = getattr(error, "code", None)
-        print(f"Gemini API error: {error}")
-
-        if error_code == 429:
-            message = (
-                "Your AI request limit has been reached. "
-                "Please try again later. 😊"
-            )
-
-        elif error_code in (500, 502, 503, 504):
-            message = (
-                "I'm temporarily unavailable. "
-                "Please try again in a few minutes. 😊"
-            )
-
-        else:
-            message = (
-                "I couldn't process your request right now. "
-                "Please try again later. 😊"
-            )
-
-        return Response(
-            {"answer": message},
-            status=status.HTTP_200_OK
-        )
-
-    except Exception as error:
-
-        print(f"VORA chatbot error: {error}")
-
-        return Response(
-            {
-                "answer": (
-                    "Something went wrong while processing "
-                    "your question. Please try again later. 😊"
-                )
-            },
-            status=status.HTTP_200_OK
-        )
-
-
-
-
-            # ======================================
-    # 7. CALL GEMINI WITH MODEL FALLBACK
+    # 7. GEMINI API WITH RETRY AND FALLBACK
     # ======================================
 
     models = [
         "gemini-3.8-flash",
         "gemini-3.5-flash-lite",
+        "gemini-3.5-flash",
     ]
 
     last_error = None
 
     for model in models:
 
-        try:
-            print(f"VORA: Trying Gemini model: {model}")
+        for attempt in range(2):
 
-            response = client.models.generate_content(
-                model=model,
-                contents=prompt
-            )
+            try:
+                print(
+                    f"VORA: Trying {model}, "
+                    f"attempt {attempt + 1}"
+                )
 
-            answer = getattr(response, "text", None)
+                response = client.models.generate_content(
+                    model=model,
+                    contents=prompt
+                )
 
-            if answer and answer.strip():
+                answer = getattr(response, "text", None)
+
+                if answer and answer.strip():
+
+                    print(
+                        f"VORA: Successfully generated "
+                        f"response using {model}"
+                    )
+
+                    return Response(
+                        {"answer": answer.strip()},
+                        status=status.HTTP_200_OK
+                    )
+
+                print(f"VORA: Empty response from {model}")
+                break
+
+            except errors.APIError as error:
+
+                last_error = error
+
+                error_code = getattr(error, "code", None)
 
                 print(
-                    f"VORA: Response generated using {model}"
+                    f"VORA: {model} failed "
+                    f"with error {error_code}: {error}"
                 )
 
-                return Response(
-                    {"answer": answer.strip()},
-                    status=status.HTTP_200_OK
+                if error_code in (429, 500, 502, 503, 504):
+
+                    if attempt == 0:
+                        time.sleep(2)
+                        continue
+
+                    break
+
+                break
+
+            except Exception as error:
+
+                last_error = error
+
+                print(
+                    f"VORA: Unexpected error with "
+                    f"{model}: {error}"
                 )
 
-            print(f"VORA: Empty response from {model}")
-
-            last_error = RuntimeError(
-                f"Empty response from {model}"
-            )
-
-        except Exception as error:
-
-            last_error = error
-
-            print(
-                f"VORA: Model {model} failed: {error}"
-            )
+                break
 
     # ======================================
-    # 8. HANDLE FAILURE AFTER ALL MODELS
+    # 8. FINAL ERROR HANDLING
     # ======================================
 
-    print(
-        f"VORA: All configured Gemini models failed. "
-        f"Last error: {last_error}"
-    )
-
-    if isinstance(last_error, errors.APIError):
-
-        error_code = getattr(last_error, "code", None)
-
-        if error_code == 429:
-
-            message = (
-                "The AI request limit has been reached. "
-                "Please try again later. 😊"
-            )
-
-        elif error_code in (500, 502, 503, 504):
-
-            message = (
-                "The AI service is temporarily unavailable. "
-                "Please try again in a few minutes. 😊"
-            )
-
-        else:
-
-            message = (
-                "I couldn't generate a response. "
-                "Please check the backend logs and try again. 😊"
-            )
-
-    else:
-
-        message = (
-            "Something went wrong while generating your response. "
-            "Please check the backend logs. 😊"
-        )
+    print(f"VORA: All models failed. Last error: {last_error}")
 
     return Response(
-        {"answer": message},
+        {
+            "answer": (
+                "I'm temporarily unable to generate "
+                "a response. Please try again shortly. 😊"
+            )
+        },
         status=status.HTTP_200_OK
     )
+    
