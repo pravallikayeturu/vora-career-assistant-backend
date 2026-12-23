@@ -16,7 +16,6 @@ from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Load environment variables from the backend .env file
 load_dotenv(BASE_DIR / ".env")
 
 
@@ -39,6 +38,7 @@ ALLOWED_HOSTS = [
     ).split(",")
     if host.strip()
 ]
+
 
 # --------------------------------------------------
 # APPLICATION DEFINITION
@@ -106,8 +106,10 @@ WSGI_APPLICATION = "config.wsgi.application"
 # DATABASE - SUPABASE POSTGRESQL / LOCAL POSTGRESQL
 # --------------------------------------------------
 
-VORA_DATABASE_URL = os.getenv("VORA_SUPABASE_URL") or os.getenv("DATABASE_URL")
-
+VORA_DATABASE_URL = (
+    os.getenv("VORA_SUPABASE_URL")
+    or os.getenv("DATABASE_URL")
+)
 
 if VORA_DATABASE_URL:
     DATABASES = {
@@ -117,7 +119,6 @@ if VORA_DATABASE_URL:
             ssl_require=True,
         )
     }
-
 else:
     DATABASES = {
         "default": {
@@ -129,6 +130,8 @@ else:
             "PORT": os.getenv("POSTGRES_PORT", "5432"),
         }
     }
+
+
 # --------------------------------------------------
 # PASSWORD VALIDATION
 # --------------------------------------------------
@@ -196,7 +199,7 @@ EMAIL_HOST = os.getenv(
     "smtp-relay.brevo.com"
 )
 
-EMAIL_PORT = int(os.getenv("EMAIL_PORT", 587))
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", 2525))
 
 EMAIL_USE_TLS = (
     os.getenv("EMAIL_USE_TLS", "True").lower() == "true"
@@ -207,6 +210,7 @@ EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD")
 
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL")
+
 
 # --------------------------------------------------
 # DJANGO REST FRAMEWORK
@@ -228,6 +232,8 @@ SIMPLE_JWT = {
     "REFRESH_TOKEN_LIFETIME": timedelta(days=30),
     "ROTATE_REFRESH_TOKENS": False,
 }
+
+
 # --------------------------------------------------
 # CORS CONFIGURATION
 # --------------------------------------------------
