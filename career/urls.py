@@ -9,6 +9,9 @@ from .views import (
     LearningRoadmapView,
     JobRecommendationView,
     InterviewPreparationView,
+    chat_history,
+    save_chat,
+    delete_chat,
 )
 
 
@@ -62,4 +65,27 @@ urlpatterns = [
         chatbot,
         name="chatbot"
     ),
+
+        # CHAT HISTORY
+
+    path(
+        "chat-history/",
+        chat_history,
+        name="chat-history"
+    ),
+
+    path(
+        "chat-history/save/",
+        save_chat,
+        name="save-chat"
+    ),
+
+    path(
+        "chat-history/<int:conversation_id>/delete/",
+        delete_chat,
+        name="delete-chat"
+    ),
+
+
+
 ]

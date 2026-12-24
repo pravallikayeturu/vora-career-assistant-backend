@@ -23,3 +23,33 @@ class Resume(models.Model):
 
     def __str__(self):
         return f"{self.user} - {self.target_role}"
+
+
+
+class ChatConversation(models.Model):
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="chat_conversations"
+    )
+
+    title = models.CharField(
+        max_length=255,
+        default="New Chat"
+    )
+
+    messages = models.JSONField(
+        default=list
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True
+    )
+
+    updated_at = models.DateTimeField(
+        auto_now=True
+    )
+
+    def __str__(self):
+        return f"{self.user} - {self.title}"

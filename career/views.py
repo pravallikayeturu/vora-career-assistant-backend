@@ -14,7 +14,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .models import Resume
+from .models import Resume, ChatConversation
 from .serializers import ResumeSerializer
 from .gemini_service import analyze_resume
 from .utils import extract_resume_text
@@ -785,3 +785,121 @@ CURRENT USER QUESTION:
         status=status.HTTP_200_OK
     )
     
+
+# ==========================================
+# CHAT HISTORY - FETCH USER CONVERSATIONS
+# ==========================================
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def chat_history(request):
+
+    conversations = ChatConversation.objects.filter(
+        user=request.user
+    ).order_by("-updated_at")
+
+    history = []
+
+    for conversation in conversations:
+        history.append({
+            "id": conversation.id,
+            "title": conversation.title,
+            "messages": conversation.messages,
+            "created_at": conversation.created_at,
+            "updated_at": conversation.updated_at,
+        })
+
+    return Response(
+        {"chats": history},
+        status=status.HTTP_200_OK
+    )
+
+
+# ==========================================
+# SAVE OR UPDATE CHAT CONVERSATION
+# ==========================================
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def save_chat(request):
+
+    conversation_id = request.data.get("id")
+    title = request.data.get("title", "New Chat")
+    messages = request.data.get("messages", [])
+
+    if not isinstance(title, str) or not title.strip():
+        return Response(
+            {"error": "A valid conversation title is required."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if not isinstance(messages, list):
+        return Response(
+            {"error": "Messages must be a list."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if conversation_id:
+
+        try:
+            conversation = ChatConversation.objects.get(
+                id=conversation_id,
+                user=request.user
+            )
+
+        except ChatConversation.DoesNotExist:
+            return Response(
+                {"error": "Conversation not found."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        conversation.title = title.strip()
+        conversation.messages = messages
+        conversation.save()
+
+    else:
+
+        conversation = ChatConversation.objects.create(
+            user=request.user,
+            title=title.strip(),
+            messages=messages
+        )
+
+    return Response(
+        {
+            "message": "Chat saved successfully.",
+            "id": conversation.id,
+            "title": conversation.title,
+            "messages": conversation.messages,
+        },
+        status=status.HTTP_200_OK
+    )
+
+
+# ==========================================
+# DELETE CHAT CONVERSATION
+# ==========================================
+
+@api_view(["DELETE"])
+@permission_classes([IsAuthenticated])
+def delete_chat(request, conversation_id):
+
+    try:
+        conversation = ChatConversation.objects.get(
+            id=conversation_id,
+            user=request.user
+        )
+
+        conversation.delete()
+
+        return Response(
+            {"message": "Chat deleted successfully."},
+            status=status.HTTP_200_OK
+        )
+
+    except ChatConversation.DoesNotExist:
+
+        return Response(
+            {"error": "Conversation not found."},
+            status=status.HTTP_404_NOT_FOUND
+        )
